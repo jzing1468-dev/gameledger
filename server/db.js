@@ -22,7 +22,7 @@ const SCHEMA = `
     access_version INTEGER NOT NULL DEFAULT 1,
     roster_locked INTEGER NOT NULL DEFAULT 0,
     retention_mode TEXT NOT NULL DEFAULT 'auto_archive',
-    default_lang TEXT NOT NULL DEFAULT 'en',
+    default_lang TEXT NOT NULL DEFAULT 'zh',
     last_activity_at TEXT,
     archived_at TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))

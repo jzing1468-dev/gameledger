@@ -25,7 +25,7 @@ export default function Admin() {
   const [newUnitsPerCurrency, setNewUnitsPerCurrency] = useState('1');
   const [newDefaultBuyIn, setNewDefaultBuyIn] = useState('50');
   const [newRetentionMode, setNewRetentionMode] = useState('auto_archive');
-  const [newDefaultLang, setNewDefaultLang] = useState('en');
+  const [newDefaultLang, setNewDefaultLang] = useState('zh');
   const [creating, setCreating] = useState(false);
 
   const [qrRoom, setQrRoom] = useState(null);

@@ -15,7 +15,7 @@ export default function Home() {
   const [unitsPerCurrency, setUnitsPerCurrency] = useState('1');
   const [defaultBuyIn, setDefaultBuyIn] = useState('50');
   const [retentionMode, setRetentionMode] = useState('auto_archive');
-  const [defaultLang, setDefaultLang] = useState('en');
+  const [defaultLang, setDefaultLang] = useState('zh');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
 

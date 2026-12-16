@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect } from 'react';
 
 const DICT = {
   en: {
@@ -195,21 +195,44 @@ const DICT = {
   },
 };
 
-const I18nContext = createContext({ lang: 'en', setLang: () => {}, t: (k) => k });
+const STORAGE_KEY = 'gameledger_lang';
+
+function getStoredLang() {
+  try {
+    const v = localStorage.getItem(STORAGE_KEY);
+    return v === 'zh' || v === 'en' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+const I18nContext = createContext({ lang: 'zh', setLang: () => {}, applyDefaultLang: () => {}, t: (k) => k });
 
 export function I18nProvider({ children }) {
-  const [lang, setLang] = useState(() => {
-    try {
-      return localStorage.getItem('gameledger_lang') === 'zh' ? 'zh' : 'en';
-    } catch {
-      return 'en';
+  const [lang, setLangState] = useState(() => getStoredLang() || 'zh');
+
+  const setLang = useCallback((next) => {
+    setLangState((prev) => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      const finalLang = resolved === 'en' ? 'en' : 'zh';
+      try {
+        localStorage.setItem(STORAGE_KEY, finalLang);
+      } catch { /* ignore */ }
+      return finalLang;
+    });
+  }, []);
+
+  const applyDefaultLang = useCallback((roomDefaultLang) => {
+    if (getStoredLang()) return;
+    if (roomDefaultLang === 'en' || roomDefaultLang === 'zh') {
+      setLangState(roomDefaultLang);
     }
-  });
+  }, []);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('gameledger_lang', lang);
-    } catch { /* ignore */ }
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+    }
   }, [lang]);
 
   const t = (key, vars = {}) => {
@@ -217,7 +240,11 @@ export function I18nProvider({ children }) {
     return str.replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : `{${k}}`));
   };
 
-  return <I18nContext.Provider value={{ lang, setLang, t }}>{children}</I18nContext.Provider>;
+  return (
+    <I18nContext.Provider value={{ lang, setLang, applyDefaultLang, t }}>
+      {children}
+    </I18nContext.Provider>
+  );
 }
 
 export function useI18n() {

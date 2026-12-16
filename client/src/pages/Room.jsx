@@ -19,7 +19,7 @@ import RoundScoreEntry from '../components/RoundScoreEntry';
 export default function Room() {
   const { code } = useParams();
   const navigate = useNavigate();
-  const { t } = useI18n();
+  const { t, applyDefaultLang } = useI18n();
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -59,6 +59,7 @@ export default function Room() {
       const payload = await api.getRoom(code);
       setData(payload);
       saveRecentRoom(payload.room);
+      if (payload.room?.default_lang) applyDefaultLang(payload.room.default_lang);
       setQuickBuyIn((prev) => (prev === '' ? String(payload.room.default_buy_in_units || 100) : prev));
       setError('');
     } catch (err) {

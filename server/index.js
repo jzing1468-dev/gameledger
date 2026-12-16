@@ -347,7 +347,7 @@ export function createApp({ db, sse = createSseHub() }) {
       return res.status(400).json({ error: 'default_buy_in_units must be a valid integer' });
     }
     const retentionMode = req.body?.retention_mode === 'evergreen' ? 'evergreen' : 'auto_archive';
-    const defaultLang = req.body?.default_lang === 'zh' ? 'zh' : 'en';
+    const defaultLang = req.body?.default_lang === 'en' ? 'en' : 'zh';
 
     const id = uuidv4();
     let code = generateRoomCode();
