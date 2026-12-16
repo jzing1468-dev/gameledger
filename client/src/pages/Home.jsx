@@ -82,7 +82,7 @@ export default function Home() {
     <div>
       <div className="hero">
         <span className="hero-icon">🎲</span>
-        <h1 className="hero-title">GameLedger</h1>
+        <h1 className="hero-title">PlayDumb</h1>
         <p className="hero-sub">{t('home.subtitle')}</p>
       </div>
 

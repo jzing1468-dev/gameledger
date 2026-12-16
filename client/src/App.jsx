@@ -60,7 +60,7 @@ function Layout() {
       <header className="app-shell-nav">
         <Link to="/" className="app-shell-brand">
           <span>🎲</span>
-          <span>GameLedger</span>
+          <span>PlayDumb</span>
         </Link>
         <nav className="app-shell-actions" aria-label="Primary navigation">
           {location.pathname !== '/' && (

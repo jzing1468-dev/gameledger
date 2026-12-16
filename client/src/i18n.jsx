@@ -2,7 +2,7 @@ import { createContext, useContext, useState, useEffect } from 'react';
 
 const DICT = {
   en: {
-    brand: 'GameLedger',
+    brand: 'PlayDumb',
     'nav.home': 'Home',
     'nav.admin': 'Admin',
     'nav.login': 'Login',
@@ -98,7 +98,7 @@ const DICT = {
     'common.close': 'Close',
   },
   zh: {
-    brand: 'GameLedger',
+    brand: 'PlayDumb',
     'nav.home': '首页',
     'nav.admin': '管理',
     'nav.login': '登录',
