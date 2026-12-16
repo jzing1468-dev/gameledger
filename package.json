@@ -1,0 +1,18 @@
+{
+  "name": "gameledger",
+  "version": "1.0.0",
+  "description": "Tabletop game accounting and settlement ledger (Poker, Mahjong, Custom)",
+  "private": true,
+  "scripts": {
+    "test": "vitest run",
+    "test:core": "vitest run core/test",
+    "test:server": "vitest run server/test",
+    "build": "npm --prefix client run build",
+    "dev:server": "node server/index.js",
+    "dev:client": "npm --prefix client run dev",
+    "start:proxy": "node proxy.js"
+  },
+  "devDependencies": {
+    "vitest": "^3.2.4"
+  }
+}

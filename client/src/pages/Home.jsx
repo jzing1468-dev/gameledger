@@ -1,0 +1,153 @@
+import { useState, useEffect } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
+import { api, AUTH_SERVICE, getRecentRooms, removeRecentRoom, saveRecentRoom } from '../api';
+import { useI18n } from '../i18n';
+import RoomFormFields from '../components/RoomFormFields';
+
+export default function Home() {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+
+  const [name, setName] = useState('');
+  const [ledgerMode, setLedgerMode] = useState('STACK');
+  const [gameType, setGameType] = useState('POKER');
+  const [currency, setCurrency] = useState('USD');
+  const [unitsPerCurrency, setUnitsPerCurrency] = useState('1');
+  const [defaultBuyIn, setDefaultBuyIn] = useState('50');
+  const [retentionMode, setRetentionMode] = useState('auto_archive');
+  const [defaultLang, setDefaultLang] = useState('en');
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState('');
+
+  const [recent, setRecent] = useState([]);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
+
+  useEffect(() => {
+    const saved = getRecentRooms().slice(0, 6);
+    if (saved.length === 0) return;
+    Promise.all(
+      saved.map((r) =>
+        api
+          .getRoom(r.code)
+          .then((data) => ({
+            code: data.room.code,
+            name: data.room.name,
+            game_type: data.room.game_type,
+            ledger_mode: data.room.ledger_mode,
+            valid: true,
+          }))
+          .catch((err) => {
+            if (err.status === 401 || err.status === 404) removeRecentRoom(r.code);
+            return { code: r.code, valid: false };
+          })
+      )
+    ).then((results) => setRecent(results.filter((r) => r.valid)));
+  }, []);
+
+  useEffect(() => {
+    api
+      .me()
+      .then((user) => setIsAdmin(user?.role === 'admin' || user?.role === 'group_admin'))
+      .catch(() => setIsAdmin(false))
+      .finally(() => setAuthChecked(true));
+  }, []);
+
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    if (!name.trim() || creating) return;
+    setCreating(true);
+    setError('');
+    try {
+      const room = await api.createRoom({
+        name: name.trim(),
+        game_type: gameType,
+        ledger_mode: ledgerMode,
+        currency,
+        units_per_currency: Number(unitsPerCurrency) || 1,
+        default_buy_in_units: ledgerMode === 'SCORE' ? 0 : Math.trunc(Number(defaultBuyIn)) || 50,
+        retention_mode: retentionMode,
+        default_lang: defaultLang,
+      });
+      saveRecentRoom(room);
+      navigate(`/room/${room.code}`);
+    } catch (err) {
+      setError(err.message || 'Failed to create room');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  return (
+    <div>
+      <div className="hero">
+        <span className="hero-icon">🎲</span>
+        <h1 className="hero-title">GameLedger</h1>
+        <p className="hero-sub">{t('home.subtitle')}</p>
+      </div>
+
+      {isAdmin && (
+        <div className="card">
+          <div className="card-title">{t('home.createTitle')}</div>
+          <form onSubmit={handleCreate}>
+            <RoomFormFields
+              name={name}
+              setName={setName}
+              ledgerMode={ledgerMode}
+              setLedgerMode={setLedgerMode}
+              gameType={gameType}
+              setGameType={setGameType}
+              currency={currency}
+              setCurrency={setCurrency}
+              unitsPerCurrency={unitsPerCurrency}
+              setUnitsPerCurrency={setUnitsPerCurrency}
+              defaultBuyIn={defaultBuyIn}
+              setDefaultBuyIn={setDefaultBuyIn}
+              retentionMode={retentionMode}
+              setRetentionMode={setRetentionMode}
+              defaultLang={defaultLang}
+              setDefaultLang={setDefaultLang}
+            />
+
+            {error && <div className="error">{error}</div>}
+            <button className="btn btn-primary" type="submit" disabled={creating || !name.trim()}>
+              {creating ? t('home.creating') : t('home.createBtn')}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {!isAdmin && recent.length === 0 && (
+        <div className="card" style={{ textAlign: 'center', color: 'var(--text-dim)', fontSize: '0.9rem' }}>
+          {t('home.invitePrompt')}
+        </div>
+      )}
+
+      {recent.length > 0 && (
+        <>
+          <div className="section-label">{t('home.recentRooms')}</div>
+          <div className="recent-groups">
+            {recent.map((r) => (
+              <Link key={r.code} to={`/room/${r.code}`} className="recent-group-chip">
+                <span>{r.name}</span>
+                <span className="muted mono">{r.code}</span>
+              </Link>
+            ))}
+          </div>
+        </>
+      )}
+
+      {!isAdmin && authChecked && (
+        <div style={{ textAlign: 'center', padding: '28px 16px' }}>
+          <a
+            href={`${AUTH_SERVICE}/login?from=${encodeURIComponent(window.location.origin + '/')}`}
+            className="muted"
+            style={{ textDecoration: 'none' }}
+          >
+            {t('home.adminLogin')}
+          </a>
+        </div>
+      )}
+    </div>
+  );
+}

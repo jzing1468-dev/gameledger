@@ -1,0 +1,11 @@
+{
+  "name": "@gameledger/core",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./ledgerCalc": "./src/ledgerCalc.js",
+    "./formatters": "./src/formatters.js"
+  }
+}
