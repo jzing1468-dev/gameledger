@@ -26,23 +26,34 @@ export default function Home() {
   useEffect(() => {
     const saved = getRecentRooms().slice(0, 6);
     if (saved.length === 0) return;
-    Promise.all(
-      saved.map((r) =>
-        api
-          .getRoom(r.code)
-          .then((data) => ({
-            code: data.room.code,
-            name: data.room.name,
-            game_type: data.room.game_type,
-            ledger_mode: data.room.ledger_mode,
-            valid: true,
-          }))
-          .catch((err) => {
-            if (err.status === 401 || err.status === 404) removeRecentRoom(r.code);
-            return { code: r.code, valid: false };
-          })
-      )
-    ).then((results) => setRecent(results.filter((r) => r.valid)));
+    let cancelled = false;
+    api
+      .getRoomsSummary(saved.map((r) => r.code))
+      .then((res) => {
+        if (cancelled) return;
+        const map = res?.results || {};
+        const valid = [];
+        for (const r of saved) {
+          const entry = map[String(r.code || '').toUpperCase()];
+          if (entry?.status === 200) {
+            valid.push({
+              code: entry.code || r.code,
+              name: entry.name,
+              game_type: entry.game_type,
+              ledger_mode: entry.ledger_mode,
+            });
+          } else if (entry?.status === 401 || entry?.status === 404) {
+            removeRecentRoom(r.code);
+          }
+        }
+        setRecent(valid);
+      })
+      .catch(() => {
+        if (!cancelled) setRecent([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {

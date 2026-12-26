@@ -51,7 +51,22 @@ export function clearSelectedPlayer(roomCode) {
   localStorage.setItem('gameledger_actors', JSON.stringify(map));
 }
 
+const ME_TTL_MS = 30_000;
+const ME_UNAUTH_TTL_MS = 15_000;
+let meInFlight = null;
+let meCache = null; // { ok: true, value } | { ok: false, error }
+let meCachedAt = 0;
+let meEpoch = 0;
+
+export function invalidateMeCache() {
+  meEpoch += 1;
+  meInFlight = null;
+  meCache = null;
+  meCachedAt = 0;
+}
+
 export function clearAuthState() {
+  invalidateMeCache();
   localStorage.removeItem('gameledger_actors');
 }
 
@@ -83,12 +98,54 @@ function playerRequest(code, url, options = {}) {
 }
 
 export const api = {
-  me: () => request('/auth/me'),
-  logout: () => request('/auth/logout', { method: 'POST' }),
+  me: ({ force = false } = {}) => {
+    const now = Date.now();
+    if (force) {
+      meEpoch += 1;
+      meInFlight = null;
+      meCache = null;
+      meCachedAt = 0;
+    } else if (meCache !== null) {
+      const ttl = meCache.ok ? ME_TTL_MS : ME_UNAUTH_TTL_MS;
+      if (now - meCachedAt < ttl) {
+        return meCache.ok ? Promise.resolve(meCache.value) : Promise.reject(meCache.error);
+      }
+    }
+    if (!force && meInFlight) return meInFlight;
+    const reqEpoch = meEpoch;
+    const p = request('/auth/me').then(
+      (value) => {
+        if (reqEpoch === meEpoch) {
+          meCache = { ok: true, value };
+          meCachedAt = Date.now();
+        }
+        return value;
+      },
+      (error) => {
+        if (reqEpoch === meEpoch) {
+          meCache = { ok: false, error };
+          meCachedAt = Date.now();
+        }
+        throw error;
+      }
+    ).finally(() => {
+      if (meInFlight === p) meInFlight = null;
+    });
+    meInFlight = p;
+    return p;
+  },
+  logout: () => {
+    invalidateMeCache();
+    return request('/auth/logout', { method: 'POST' });
+  },
+
+  getRoomsSummary: (codes) => request(`/rooms-summary?codes=${encodeURIComponent(codes.join(','))}`),
 
   adminRooms: () => request('/admin/rooms'),
   createRoom: (data) => request('/rooms', { method: 'POST', body: JSON.stringify(data) }),
-  getRoom: (code) => request(`/rooms/${code}`),
+  getRoom: (code, { includeAudit = true } = {}) =>
+    request(`/rooms/${code}${includeAudit ? '' : '?include_audit=0'}`),
+  getAuditLog: (code, limit = 50) => request(`/rooms/${code}/audit?limit=${limit}`),
   updateRoomSettings: (code, data) => request(`/rooms/${code}/settings`, { method: 'PATCH', body: JSON.stringify(data) }),
   addCoHost: (code, username) => request(`/rooms/${code}/cohosts`, { method: 'POST', body: JSON.stringify({ username }) }),
   removeCoHost: (code, username) => request(`/rooms/${code}/cohosts/${encodeURIComponent(username)}`, { method: 'DELETE' }),
@@ -110,9 +167,13 @@ export const api = {
   updateEntry: (code, id, data) => request(`/rooms/${code}/entries/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteEntry: (code, id) => playerRequest(code, `/rooms/${code}/entries/${id}`, { method: 'DELETE' }),
 
-  addRound: (code, data) => playerRequest(code, `/rooms/${code}/rounds`, { method: 'POST', body: JSON.stringify(data) }),
-  deleteRound: (code, roundId) => playerRequest(code, `/rooms/${code}/rounds/${encodeURIComponent(roundId)}`, { method: 'DELETE' }),
+  addRound: (code, data, { includeAudit = true } = {}) =>
+    playerRequest(code, `/rooms/${code}/rounds${includeAudit ? '' : '?include_audit=0'}`, { method: 'POST', body: JSON.stringify(data) }),
+  deleteRound: (code, roundId, { includeAudit = true } = {}) =>
+    playerRequest(code, `/rooms/${code}/rounds/${encodeURIComponent(roundId)}${includeAudit ? '' : '?include_audit=0'}`, { method: 'DELETE' }),
 
-  setRoomStatus: (code, status) => request(`/rooms/${code}/status`, { method: 'POST', body: JSON.stringify({ status }) }),
-  reconcile: (code, data) => playerRequest(code, `/rooms/${code}/reconcile`, { method: 'POST', body: JSON.stringify(data) }),
+  setRoomStatus: (code, status, { includeAudit = true } = {}) =>
+    request(`/rooms/${code}/status${includeAudit ? '' : '?include_audit=0'}`, { method: 'POST', body: JSON.stringify({ status }) }),
+  reconcile: (code, data, { includeAudit = true } = {}) =>
+    playerRequest(code, `/rooms/${code}/reconcile${includeAudit ? '' : '?include_audit=0'}`, { method: 'POST', body: JSON.stringify(data) }),
 };

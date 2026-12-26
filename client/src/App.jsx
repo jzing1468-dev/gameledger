@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
 import Home from './pages/Home';
 import Join from './pages/Join';
@@ -21,6 +21,8 @@ function Layout() {
     }
   });
   const location = useLocation();
+  const prevPathRef = useRef(null);
+  const lastFocusCheckRef = useRef(0);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -30,19 +32,31 @@ function Layout() {
   }, [theme]);
 
   useEffect(() => {
+    const prevPath = prevPathRef.current;
+    prevPathRef.current = location.pathname;
+    if (location.pathname === '/logout') {
+      queueMicrotask(() => {
+        setLoggedIn(false);
+        setCanAccessAdmin(false);
+        setAuthChecked(true);
+      });
+      return;
+    }
     let cancelled = false;
     api
-      .me()
+      .me({ force: prevPath === '/logout' })
       .then((user) => {
         if (!cancelled) {
           setLoggedIn(Boolean(user?.role));
           setCanAccessAdmin(user?.role === 'admin' || user?.role === 'group_admin');
+          lastFocusCheckRef.current = Date.now();
         }
       })
       .catch(() => {
         if (!cancelled) {
           setLoggedIn(false);
           setCanAccessAdmin(false);
+          lastFocusCheckRef.current = Date.now();
         }
       })
       .finally(() => {
@@ -51,6 +65,27 @@ function Layout() {
     return () => {
       cancelled = true;
     };
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (location.pathname === '/logout') return;
+      if (Date.now() - lastFocusCheckRef.current < 5_000) return;
+      lastFocusCheckRef.current = Date.now();
+      api
+        .me({ force: true })
+        .then((user) => {
+          setLoggedIn(Boolean(user?.role));
+          setCanAccessAdmin(user?.role === 'admin' || user?.role === 'group_admin');
+        })
+        .catch(() => {
+          setLoggedIn(false);
+          setCanAccessAdmin(false);
+        });
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, [location.pathname]);
 
   const loginUrl = `${AUTH_SERVICE}/login?from=${encodeURIComponent(window.location.origin + '/admin')}`;

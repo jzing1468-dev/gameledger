@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { QrCode, Plus, Check, X, Copy, ChevronDown, ChevronUp, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { formatCents, formatUnits, formatUnitsToCash, formatSettlementForChat } from '@gameledger/core';
@@ -50,30 +50,109 @@ export default function Room() {
 
   // UI state
   const [showAudit, setShowAudit] = useState(false);
+  const [auditLog, setAuditLog] = useState([]);
   const [copiedChat, setCopiedChat] = useState(false);
   const [confirmState, setConfirmState] = useState(null);
   const [actionError, setActionError] = useState('');
 
-  const fetchRoom = useCallback(async () => {
+  const refreshSeqRef = useRef({ room: 0, audit: 0 });
+  const roomInFlightRef = useRef(false);
+  const pendingRoomRefreshRef = useRef(false);
+  const sseRefreshTimerRef = useRef(null);
+  const showAuditRef = useRef(false);
+  const fetchRoomRef = useRef(null);
+  const prevCodeRef = useRef(code);
+
+  const fetchAudit = useCallback(async () => {
+    const seq = ++refreshSeqRef.current.audit;
     try {
-      const payload = await api.getRoom(code);
+      const rows = await api.getAuditLog(code, 50);
+      if (seq !== refreshSeqRef.current.audit) return;
+      setAuditLog(Array.isArray(rows) ? rows : []);
+    } catch {
+      // Keep previous audit entries on transient errors
+    }
+  }, [code]);
+
+  const fetchRoom = useCallback(async () => {
+    if (roomInFlightRef.current) {
+      pendingRoomRefreshRef.current = true;
+      return;
+    }
+    roomInFlightRef.current = true;
+    const seq = ++refreshSeqRef.current.room;
+    try {
+      const payload = await api.getRoom(code, { includeAudit: false });
+      if (seq !== refreshSeqRef.current.room) return;
       setData(payload);
       saveRecentRoom(payload.room);
       if (payload.room?.default_lang) applyDefaultLang(payload.room.default_lang);
       setQuickBuyIn((prev) => (prev === '' ? String(payload.room.default_buy_in_units || 100) : prev));
       setError('');
     } catch (err) {
+      if (seq !== refreshSeqRef.current.room) return;
       setError(err.message || 'Unable to load room');
     } finally {
-      setLoading(false);
+      if (seq === refreshSeqRef.current.room) {
+        roomInFlightRef.current = false;
+        setLoading(false);
+        if (pendingRoomRefreshRef.current) {
+          pendingRoomRefreshRef.current = false;
+          fetchRoomRef.current?.();
+        }
+      }
     }
+  }, [code]);
+
+  useEffect(() => {
+    fetchRoomRef.current = fetchRoom;
+  }, [fetchRoom]);
+
+  const applyRoomPayload = useCallback(
+    (updated) => {
+      refreshSeqRef.current.room += 1;
+      roomInFlightRef.current = false;
+      pendingRoomRefreshRef.current = false;
+      if (sseRefreshTimerRef.current) {
+        clearTimeout(sseRefreshTimerRef.current);
+        sseRefreshTimerRef.current = null;
+      }
+      setData(updated);
+      if (showAuditRef.current) fetchAudit();
+    },
+    [fetchAudit]
+  );
+
+  const refreshAfterMutation = useCallback(async () => {
+    await fetchRoom();
+    if (showAuditRef.current) await fetchAudit();
+  }, [fetchRoom, fetchAudit]);
+
+  useEffect(() => {
+    const seq = refreshSeqRef.current;
+    if (prevCodeRef.current !== code) {
+      prevCodeRef.current = code;
+      showAuditRef.current = false;
+      setShowAudit(false);
+      setAuditLog([]);
+    }
+    return () => {
+      seq.room += 1;
+      seq.audit += 1;
+      roomInFlightRef.current = false;
+      pendingRoomRefreshRef.current = false;
+      if (sseRefreshTimerRef.current) {
+        clearTimeout(sseRefreshTimerRef.current);
+        sseRefreshTimerRef.current = null;
+      }
+    };
   }, [code]);
 
   useEffect(() => {
     fetchRoom();
   }, [fetchRoom]);
 
-  // Live Sync: SSE with automatic 3-second polling fallback
+  // Live Sync: SSE with 150ms event coalescing and automatic 3-second polling fallback
   useEffect(() => {
     let pollTimer = null;
     let es = null;
@@ -94,7 +173,14 @@ export default function Room() {
         setSseConnected(true);
         stopPolling();
       });
-      es.addEventListener('update', () => fetchRoom());
+      es.addEventListener('update', () => {
+        if (sseRefreshTimerRef.current) clearTimeout(sseRefreshTimerRef.current);
+        sseRefreshTimerRef.current = setTimeout(() => {
+          sseRefreshTimerRef.current = null;
+          fetchRoom();
+          if (showAuditRef.current) fetchAudit();
+        }, 150);
+      });
       es.onerror = () => {
         setSseConnected(false);
         startPolling();
@@ -104,10 +190,14 @@ export default function Room() {
     }
 
     return () => {
+      if (sseRefreshTimerRef.current) {
+        clearTimeout(sseRefreshTimerRef.current);
+        sseRefreshTimerRef.current = null;
+      }
       if (es) es.close();
       stopPolling();
     };
-  }, [code, fetchRoom]);
+  }, [code, fetchRoom, fetchAudit]);
 
   useEffect(() => {
     if (!data) return;
@@ -140,7 +230,7 @@ export default function Room() {
 
   const handleJoinAsNew = async (name, paymentHandle) => {
     const player = await api.addPlayer(code, { name, payment_handle: paymentHandle });
-    await fetchRoom();
+    await refreshAfterMutation();
     return player;
   };
 
@@ -157,7 +247,7 @@ export default function Room() {
         initial_buy_in_units: units > 0 ? units : 0,
       });
       setQuickName('');
-      await fetchRoom();
+      await refreshAfterMutation();
     } catch (err) {
       setActionError(err.message || 'Failed to add player');
     } finally {
@@ -174,7 +264,7 @@ export default function Room() {
         type: isFirstBuyIn ? 'BUY_IN' : 'REBUY',
         amount_units: data.room.default_buy_in_units || 100,
       });
-      await fetchRoom();
+      await refreshAfterMutation();
     } catch (err) {
       setActionError(err.message || 'Failed to record buy-in');
     }
@@ -193,7 +283,7 @@ export default function Room() {
         note: customEntry.note,
       });
       setCustomEntry(null);
-      await fetchRoom();
+      await refreshAfterMutation();
     } catch (err) {
       setActionError(err.message || 'Failed to save entry');
     } finally {
@@ -219,7 +309,7 @@ export default function Room() {
         delete next[playerId];
         return next;
       });
-      await fetchRoom();
+      await refreshAfterMutation();
     } catch (err) {
       setActionError(err.message || 'Failed to save cash-out');
     }
@@ -229,7 +319,7 @@ export default function Room() {
     setActionError('');
     try {
       await api.updateEntry(code, entryId, { status });
-      await fetchRoom();
+      await refreshAfterMutation();
     } catch (err) {
       setActionError(err.message || 'Action failed');
     }
@@ -238,8 +328,8 @@ export default function Room() {
   const handleStatusChange = async (nextStatus) => {
     setActionError('');
     try {
-      const updated = await api.setRoomStatus(code, nextStatus);
-      setData(updated);
+      const updated = await api.setRoomStatus(code, nextStatus, { includeAudit: false });
+      applyRoomPayload(updated);
     } catch (err) {
       setActionError(err.message || 'Failed to update status');
     }
@@ -248,8 +338,8 @@ export default function Room() {
   const handleReconcile = async (mode, extra = {}) => {
     setActionError('');
     try {
-      const updated = await api.reconcile(code, { mode, ...extra });
-      setData(updated);
+      const updated = await api.reconcile(code, { mode, ...extra }, { includeAudit: false });
+      applyRoomPayload(updated);
       setShowManualAdj(false);
       setAdjAmount('');
       setAdjNote('');
@@ -261,8 +351,8 @@ export default function Room() {
   const handleAddRound = async ({ scores, note }) => {
     setActionError('');
     try {
-      const updated = await api.addRound(code, { scores, note });
-      setData(updated);
+      const updated = await api.addRound(code, { scores, note }, { includeAudit: false });
+      applyRoomPayload(updated);
     } catch (err) {
       setActionError(err.message || 'Failed to save round');
       throw err;
@@ -272,8 +362,8 @@ export default function Room() {
   const handleDeleteRound = async (roundId) => {
     setActionError('');
     try {
-      const updated = await api.deleteRound(code, roundId);
-      setData(updated);
+      const updated = await api.deleteRound(code, roundId, { includeAudit: false });
+      applyRoomPayload(updated);
     } catch (err) {
       setActionError(err.message || 'Failed to delete round');
     }
@@ -320,7 +410,7 @@ export default function Room() {
     );
   }
 
-  const { room, players, entries, rounds = [], summaries, totals, balances, transfers, canManage, auditLog } = data;
+  const { room, players, entries, rounds = [], summaries, totals, balances, transfers, canManage } = data;
   const ratio = room.units_per_currency;
   const currency = room.currency;
   const defBuyIn = room.default_buy_in_units || 100;
@@ -958,7 +1048,12 @@ export default function Room() {
           type="button"
           className="row-between"
           style={{ width: '100%', background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer' }}
-          onClick={() => setShowAudit((v) => !v)}
+          onClick={() => {
+            const next = !showAudit;
+            showAuditRef.current = next;
+            setShowAudit(next);
+            if (next) fetchAudit();
+          }}
         >
           <span style={{ fontWeight: 650, fontSize: '0.92rem' }}>
             {t('room.auditTitle')} ({entries.length})
@@ -1007,7 +1102,7 @@ export default function Room() {
                           onConfirm: async () => {
                             await api.deleteEntry(code, e.id);
                             setConfirmState(null);
-                            await fetchRoom();
+                            await refreshAfterMutation();
                           },
                         })
                       }

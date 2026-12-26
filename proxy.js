@@ -1,6 +1,7 @@
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -10,6 +11,10 @@ const BACKEND_PORT = parseInt(process.env.BACKEND_PORT, 10) || 3003;
 const AUTH_PORT = parseInt(process.env.AUTH_PORT, 10) || 7781;
 const STATIC_DIR = path.resolve(__dirname, 'client', 'dist');
 const MAX_BODY_BYTES = 1 * 1024 * 1024;
+const MAX_STATIC_CACHE_ENTRIES = 200;
+const GZIP_MIN_BYTES = 256;
+const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.css', '.json', '.svg']);
+const SSE_PATH_RE = /^\/api\/v1\/rooms\/[^/]+\/events$/;
 
 const mimeTypes = {
   '.html': 'text/html; charset=utf-8',
@@ -47,11 +52,76 @@ function isInsideDir(baseDir, candidate) {
   return resolved === baseDir || resolved.startsWith(baseDir + path.sep);
 }
 
+function acceptsGzip(req) {
+  return /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+}
+
 export function createProxyServer(opts = {}) {
   const backendPort = opts.backendPort || BACKEND_PORT;
+  const authPort = opts.authPort || AUTH_PORT;
   const staticDir = path.resolve(opts.staticDir || STATIC_DIR);
+  const assetsPrefix = path.join(staticDir, 'assets') + path.sep;
 
-  return http.createServer((req, res) => {
+  const backendAgent = new http.Agent({ keepAlive: true, maxSockets: 128 });
+  const authAgent = new http.Agent({ keepAlive: true, maxSockets: 32 });
+  const staticCache = new Map();
+
+  async function loadStaticEntry(filePath) {
+    let resolved = filePath;
+    let st;
+    try {
+      st = await fs.promises.stat(resolved);
+      if (!st.isFile()) {
+        resolved = path.join(staticDir, 'index.html');
+        st = await fs.promises.stat(resolved);
+      }
+    } catch {
+      resolved = path.join(staticDir, 'index.html');
+      st = await fs.promises.stat(resolved);
+    }
+
+    const cached = staticCache.get(resolved);
+    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+      // Promote hit to MRU order
+      staticCache.delete(resolved);
+      staticCache.set(resolved, cached);
+      return { resolved, entry: cached };
+    }
+
+    const content = await fs.promises.readFile(resolved);
+    const ext = path.extname(resolved).toLowerCase();
+    const contentType = mimeTypes[ext] || 'application/octet-stream';
+    const gzip = (COMPRESSIBLE_EXTS.has(ext) && content.length >= GZIP_MIN_BYTES)
+      ? zlib.gzipSync(content, { level: 6 })
+      : null;
+    const etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
+    const isImmutableAsset = resolved.startsWith(assetsPrefix);
+    const cacheControl = ext === '.html'
+      ? 'no-cache'
+      : isImmutableAsset
+        ? 'public, max-age=31536000, immutable'
+        : 'public, max-age=3600';
+
+    const entry = {
+      mtimeMs: st.mtimeMs,
+      size: st.size,
+      ext,
+      contentType,
+      content,
+      gzip,
+      etag,
+      cacheControl,
+    };
+
+    if (staticCache.size >= MAX_STATIC_CACHE_ENTRIES && !staticCache.has(resolved)) {
+      const oldestKey = staticCache.keys().next().value;
+      if (oldestKey !== undefined) staticCache.delete(oldestKey);
+    }
+    staticCache.set(resolved, entry);
+    return { resolved, entry };
+  }
+
+  const server = http.createServer((req, res) => {
     let url;
     try {
       url = new URL(req.url, `http://127.0.0.1:${PORT}`);
@@ -69,7 +139,7 @@ export function createProxyServer(opts = {}) {
       (req.method === 'POST' && url.pathname === '/api/auth/login')
     ) {
       const targetPath = url.pathname === '/auth/login' ? '/login' + url.search : url.pathname + url.search;
-      const forwardHeaders = { ...req.headers, host: `127.0.0.1:${AUTH_PORT}` };
+      const forwardHeaders = { ...req.headers, host: `127.0.0.1:${authPort}` };
       const remoteAddr = req.socket?.remoteAddress;
       if (remoteAddr) {
         forwardHeaders['x-forwarded-for'] = req.headers['x-forwarded-for']
@@ -80,10 +150,11 @@ export function createProxyServer(opts = {}) {
       const authReq = http.request(
         {
           hostname: '127.0.0.1',
-          port: AUTH_PORT,
+          port: authPort,
           path: targetPath,
           method: req.method,
           headers: forwardHeaders,
+          agent: authAgent,
         },
         (authRes) => {
           const headers = { ...authRes.headers, 'cache-control': 'no-store' };
@@ -109,6 +180,9 @@ export function createProxyServer(opts = {}) {
           res.end(JSON.stringify({ error: 'Shared auth service unavailable' }));
         }
       });
+      res.on('close', () => {
+        if (!res.writableEnded) authReq.destroy();
+      });
       req.pipe(authReq);
       return;
     }
@@ -123,6 +197,7 @@ export function createProxyServer(opts = {}) {
         return;
       }
 
+      const isSsePath = SSE_PATH_RE.test(url.pathname);
       const forwardHeaders = { ...req.headers, host: `127.0.0.1:${backendPort}` };
       const remoteAddr = req.socket?.remoteAddress;
       if (remoteAddr) {
@@ -138,6 +213,8 @@ export function createProxyServer(opts = {}) {
           path: url.pathname + url.search,
           method: req.method,
           headers: forwardHeaders,
+          // Keep long-lived SSE streams out of the bounded REST keep-alive pool
+          agent: isSsePath ? false : backendAgent,
         },
         (proxyRes) => {
           const isSse = (proxyRes.headers['content-type'] || '').includes('text/event-stream');
@@ -146,7 +223,9 @@ export function createProxyServer(opts = {}) {
             headers['cache-control'] = 'no-cache, no-transform';
             headers['x-accel-buffering'] = 'no';
           } else {
-            headers['cache-control'] = 'no-store, no-cache, must-revalidate';
+            headers['cache-control'] = 'no-store, no-cache, must-revalidate, proxy-revalidate';
+            headers['pragma'] = 'no-cache';
+            headers['expires'] = '0';
           }
           res.writeHead(proxyRes.statusCode, headers);
           proxyRes.pipe(res);
@@ -158,6 +237,12 @@ export function createProxyServer(opts = {}) {
         if (aborted || res.headersSent) return;
         res.writeHead(502, { ...BASE_SECURITY_HEADERS, 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: 'Backend unavailable' }));
+      });
+      res.on('close', () => {
+        if (!res.writableEnded) {
+          aborted = true;
+          proxyReq.destroy();
+        }
       });
 
       let receivedBytes = 0;
@@ -195,8 +280,13 @@ export function createProxyServer(opts = {}) {
       res.end('Bad request');
       return;
     }
+    if (relativePath.includes('\0')) {
+      res.writeHead(400, { ...BASE_SECURITY_HEADERS, 'content-type': 'text/plain' });
+      res.end('Bad request');
+      return;
+    }
 
-    let filePath = relativePath ? path.resolve(staticDir, relativePath) : path.join(staticDir, 'index.html');
+    const filePath = relativePath ? path.resolve(staticDir, relativePath) : path.join(staticDir, 'index.html');
     if (!isInsideDir(staticDir, filePath)) {
       res.writeHead(403, { ...BASE_SECURITY_HEADERS, 'content-type': 'text/plain' });
       res.end('Forbidden');
@@ -208,42 +298,71 @@ export function createProxyServer(opts = {}) {
       return;
     }
 
-    try {
-      if (!fs.statSync(filePath).isFile()) {
-        filePath = path.join(staticDir, 'index.html');
-      }
-    } catch {
-      filePath = path.join(staticDir, 'index.html');
-    }
-
-    const ext = path.extname(filePath).toLowerCase();
-    const contentType = mimeTypes[ext] || 'application/octet-stream';
-
-    try {
-      const content = fs.readFileSync(filePath);
-      const headers = {
-        ...BASE_SECURITY_HEADERS,
-        'content-type': contentType,
-        'cache-control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
-      };
-      if (ext === '.html') {
-        headers['content-security-policy'] = APP_CSP;
-      }
-      res.writeHead(200, headers);
-      res.end(content);
-    } catch {
-      res.writeHead(404, { ...BASE_SECURITY_HEADERS, 'content-type': 'text/plain' });
-      res.end('Not found');
-    }
+    loadStaticEntry(filePath)
+      .then(({ entry }) => {
+        const headers = {
+          ...BASE_SECURITY_HEADERS,
+          'content-type': entry.contentType,
+          'cache-control': entry.cacheControl,
+          etag: entry.etag,
+        };
+        if (entry.ext === '.html') {
+          headers['content-security-policy'] = APP_CSP;
+        }
+        if (entry.gzip) {
+          headers['vary'] = 'Accept-Encoding';
+        }
+        if (req.headers['if-none-match'] === entry.etag) {
+          res.writeHead(304, headers);
+          res.end();
+          return;
+        }
+        if (entry.gzip && acceptsGzip(req)) {
+          headers['content-encoding'] = 'gzip';
+          headers['content-length'] = entry.gzip.length;
+          res.writeHead(200, headers);
+          res.end(req.method === 'HEAD' ? undefined : entry.gzip);
+          return;
+        }
+        headers['content-length'] = entry.content.length;
+        res.writeHead(200, headers);
+        res.end(req.method === 'HEAD' ? undefined : entry.content);
+      })
+      .catch(() => {
+        if (!res.headersSent) {
+          res.writeHead(404, { ...BASE_SECURITY_HEADERS, 'content-type': 'text/plain' });
+          res.end('Not found');
+        }
+      });
   });
+
+  server.on('close', () => {
+    backendAgent.destroy();
+    authAgent.destroy();
+  });
+
+  return server;
 }
 
 const isDirectRun = process.argv[1] && new URL(`file://${process.argv[1]}`).href === import.meta.url;
-if (isDirectRun) {
+if (isDirectRun && process.env.PROXY_NO_LISTEN !== '1') {
   const server = createProxyServer();
   server.listen(PORT, HOST, () => {
     console.log(`GameLedger proxy running on http://${HOST}:${PORT}`);
     console.log(`  Static: / -> ${STATIC_DIR}`);
     console.log(`  API:    /api/ -> http://127.0.0.1:${BACKEND_PORT}/api/`);
   });
+
+  let shuttingDown = false;
+  const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    server.close(() => {
+      process.exit(0);
+    });
+    server.closeIdleConnections?.();
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
 }
