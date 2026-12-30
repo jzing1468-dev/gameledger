@@ -7,6 +7,7 @@ import Admin from './pages/Admin';
 import Logout from './pages/Logout';
 import { api, AUTH_SERVICE } from './api';
 import { I18nProvider, useI18n } from './i18n';
+import { BrandMarkIcon } from './components/Icons';
 
 function Layout() {
   const { setLang, t } = useI18n();
@@ -94,7 +95,7 @@ function Layout() {
     <div className="app">
       <header className="app-shell-nav">
         <Link to="/" className="app-shell-brand">
-          <span>🎲</span>
+          <span className="brand-mark-sm"><BrandMarkIcon size={14} /></span>
           <span>PlayDumb</span>
         </Link>
         <nav className="app-shell-actions" aria-label="Primary navigation">

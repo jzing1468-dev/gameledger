@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { QrCode, Plus, Check, X, Copy, ChevronDown, ChevronUp, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { QrCode, Plus, Copy, ChevronDown, ChevronUp, CheckCircle2 } from 'lucide-react';
 import { formatCents, formatUnits, formatUnitsToCash, formatSettlementForChat } from '@gameledger/core';
 import {
   api,
@@ -15,6 +15,7 @@ import IdentityPicker from '../components/IdentityPicker';
 import QrShareModal from '../components/QrShareModal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import RoundScoreEntry from '../components/RoundScoreEntry';
+import { AlertTriangleIcon, CheckIcon, CloseIcon } from '../components/Icons';
 
 export default function Room() {
   const { code } = useParams();
@@ -389,6 +390,18 @@ export default function Room() {
     }
   };
 
+  useEffect(() => {
+    if (!customEntry && !showManualAdj) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        if (customEntry) setCustomEntry(null);
+        else if (showManualAdj) setShowManualAdj(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [customEntry, showManualAdj]);
+
   if (loading) {
     return (
       <div className="loading">
@@ -436,19 +449,19 @@ export default function Room() {
 
   return (
     <div>
-      {/* Compact Room Header */}
-      <div className="card" style={{ padding: '14px 16px' }}>
+      {/* Design B adaptive Room Header */}
+      <div className="card shell-room-header">
         <div className="row-between">
           <div>
             <div className="row-gap">
-              <h1 style={{ fontSize: '1.25rem', fontWeight: 700 }}>{room.name}</h1>
+              <h1 style={{ fontSize: '1.25rem', fontWeight: 700, letterSpacing: '-0.02em' }}>{room.name}</h1>
               <span className={`badge badge-${room.status.toLowerCase()}`}>{room.status}</span>
               <span className="badge" style={{ background: 'var(--surface3)', color: 'var(--text-dim)' }}>
-                <span className="live-dot" style={{ opacity: sseConnected ? 1 : 0.4 }} />
+                <span className={`live-dot${sseConnected ? '' : ' is-off'}`} />
                 {sseConnected ? t('room.live') : t('room.polling')}
               </span>
             </div>
-            <div className="muted" style={{ marginTop: 2 }}>
+            <div className="muted" style={{ marginTop: 3 }}>
               <span className="mono">{room.code}</span> · {room.game_type} ·{' '}
               {isScoreMode ? t('home.modeScoreTitle') : t('home.modeStackTitle')} ·{' '}
               {ratio === 1
@@ -464,20 +477,21 @@ export default function Room() {
             </div>
           </div>
 
-          <div className="row-gap">
+          <div className="shell-action-capsule">
             {selectedPlayer ? (
-              <button type="button" className="shell-pill-btn" onClick={() => setShowIdentityPicker(true)}>
+              <button type="button" className="shell-capsule-btn" onClick={() => setShowIdentityPicker(true)}>
                 <span className="member-dot" style={{ background: selectedPlayer.color }} />
-                {selectedPlayer.name}
+                <span>{selectedPlayer.name}</span>
               </button>
             ) : !canManage ? (
-              <button type="button" className="shell-pill-btn" onClick={() => setShowIdentityPicker(true)}>
+              <button type="button" className="shell-capsule-btn is-primary" onClick={() => setShowIdentityPicker(true)}>
                 Join Table
               </button>
             ) : null}
             {canManage && (
-              <button type="button" className="btn btn-secondary btn-pill" onClick={() => setShowQr(true)}>
-                <QrCode size={14} /> {t('room.share')}
+              <button type="button" className="shell-capsule-btn is-primary" onClick={() => setShowQr(true)}>
+                <QrCode size={14} />
+                <span>{t('room.share')}</span>
               </button>
             )}
           </div>
@@ -491,7 +505,7 @@ export default function Room() {
         <div className="banner-warn">
           <div className="row-between" style={{ marginBottom: 8 }}>
             <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <AlertTriangle size={16} />
+              <AlertTriangleIcon size={16} />
               {t('room.pendingTitle')} ({pendingEntries.length})
             </div>
             {!canManage && <span className="muted">Waiting for host</span>}
@@ -520,14 +534,14 @@ export default function Room() {
                     className="btn btn-success btn-pill"
                     onClick={() => handleApproveReject(e.id, 'APPROVED')}
                   >
-                    <Check size={14} /> {t('room.approve')}
+                    <CheckIcon size={14} /> {t('room.approve')}
                   </button>
                   <button
                     type="button"
                     className="btn btn-danger btn-pill"
                     onClick={() => handleApproveReject(e.id, 'REJECTED')}
                   >
-                    <X size={14} /> {t('room.reject')}
+                    <CloseIcon size={14} /> {t('room.reject')}
                   </button>
                 </div>
               )}
@@ -816,7 +830,7 @@ export default function Room() {
                                 onClick={() => saveCashOut(s.playerId)}
                                 title="Save cash-out"
                               >
-                                <Check size={13} />
+                                <CheckIcon size={13} />
                               </button>
                             )}
                           </div>
@@ -909,6 +923,7 @@ export default function Room() {
                       title: `Delete Round #${r.roundNo}?`,
                       message: 'Remove all scores from this round? This will be recorded in the audit log.',
                       confirmLabel: t('room.delete'),
+                      showTrash: true,
                       onConfirm: async () => {
                         await handleDeleteRound(r.roundId);
                         setConfirmState(null);
@@ -932,7 +947,7 @@ export default function Room() {
             <div className="row-gap">
               {totals.isBalanced && (
                 <button type="button" className="btn btn-primary btn-pill" onClick={copyChatSummary}>
-                  {copiedChat ? <Check size={14} /> : <Copy size={14} />}
+                  {copiedChat ? <CheckIcon size={14} /> : <Copy size={14} />}
                   {copiedChat ? t('room.copied') : t('room.copyChat')}
                 </button>
               )}
@@ -970,9 +985,12 @@ export default function Room() {
 
           {!totals.isBalanced ? (
             <div className="banner-warn" style={{ marginBottom: 0 }}>
-              <div style={{ fontWeight: 700, marginBottom: 6 }}>
-                ⚠️ Bank off by {formatUnits(totals.discrepancyUnits, { signed: true })} units (
-                {formatUnitsToCash(totals.discrepancyUnits, ratio, currency, { signed: true })})
+              <div className="inline-icon" style={{ fontWeight: 700, marginBottom: 6 }}>
+                <AlertTriangleIcon size={16} />
+                <span>
+                  Bank off by {formatUnits(totals.discrepancyUnits, { signed: true })} units (
+                  {formatUnitsToCash(totals.discrepancyUnits, ratio, currency, { signed: true })})
+                </span>
               </div>
               <p className="muted" style={{ marginBottom: 10 }}>
                 Total Buy-In: {formatUnits(totals.totalBuyInUnits)} · Total Cash-Out:{' '}
@@ -1099,6 +1117,7 @@ export default function Room() {
                           title: 'Delete Entry?',
                           message: `Remove ${e.type} of ${e.amount_units} units for ${e.player_name}?`,
                           confirmLabel: t('room.delete'),
+                          showTrash: true,
                           onConfirm: async () => {
                             await api.deleteEntry(code, e.id);
                             setConfirmState(null);
@@ -1148,8 +1167,13 @@ export default function Room() {
 
       {customEntry && (
         <div className="modal-backdrop" onClick={() => setCustomEntry(null)}>
-          <div className="modal" style={{ maxWidth: 400 }} onClick={(e) => e.stopPropagation()}>
-            <h3 className="modal-title">Add Entry for {customEntry.playerName}</h3>
+          <div className="modal" role="dialog" aria-modal="true" aria-label={`Add Entry for ${customEntry.playerName}`} style={{ maxWidth: 400 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">Add Entry for {customEntry.playerName}</h3>
+              <button type="button" className="modal-close" onClick={() => setCustomEntry(null)} aria-label={t('common.close')}>
+                <CloseIcon size={15} />
+              </button>
+            </div>
             <p className="muted" style={{ fontSize: '0.82rem', marginBottom: 12 }}>
               Record a custom buy-in/rebuy amount or a signed adjustment (+ or −) to fix an error.
             </p>
@@ -1225,8 +1249,13 @@ export default function Room() {
 
       {showManualAdj && (
         <div className="modal-backdrop" onClick={() => setShowManualAdj(false)}>
-          <div className="modal" style={{ maxWidth: 380 }} onClick={(e) => e.stopPropagation()}>
-            <h3 className="modal-title">{t('room.manualAdj')}</h3>
+          <div className="modal" role="dialog" aria-modal="true" aria-label={t('room.manualAdj')} style={{ maxWidth: 380 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">{t('room.manualAdj')}</h3>
+              <button type="button" className="modal-close" onClick={() => setShowManualAdj(false)} aria-label={t('common.close')}>
+                <CloseIcon size={15} />
+              </button>
+            </div>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1282,6 +1311,7 @@ export default function Room() {
           message={confirmState.message}
           confirmLabel={confirmState.confirmLabel}
           danger={confirmState.danger !== false}
+          showTrash={Boolean(confirmState.showTrash)}
           onConfirm={confirmState.onConfirm}
           onCancel={() => setConfirmState(null)}
         />

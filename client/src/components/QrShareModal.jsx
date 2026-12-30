@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { Copy, Check, X } from 'lucide-react';
+import { Copy } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { CheckIcon, CloseIcon } from './Icons';
 
 export default function QrShareModal({ room, onClose }) {
   const { t } = useI18n();
@@ -18,6 +19,16 @@ export default function QrShareModal({ room, onClose }) {
       .catch(() => setQrUrl(''));
   }, [inviteUrl]);
 
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        onClose?.();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(inviteUrl);
@@ -30,11 +41,11 @@ export default function QrShareModal({ room, onClose }) {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" style={{ maxWidth: 400, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
-        <div className="row-between" style={{ marginBottom: 10 }}>
-          <h3 className="modal-title" style={{ margin: 0 }}>{room.name}</h3>
-          <button type="button" className="shell-pill-btn" onClick={onClose} aria-label={t('common.close')}>
-            <X size={15} />
+      <div className="modal" role="dialog" aria-modal="true" aria-label={room.name} style={{ maxWidth: 400, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3 className="modal-title">{room.name}</h3>
+          <button type="button" className="modal-close" onClick={onClose} aria-label={t('common.close')}>
+            <CloseIcon size={15} />
           </button>
         </div>
         <p className="muted" style={{ marginBottom: 14 }}>
@@ -52,7 +63,7 @@ export default function QrShareModal({ room, onClose }) {
         </div>
 
         <button type="button" className="btn btn-primary" onClick={copyLink}>
-          {copied ? <Check size={16} /> : <Copy size={16} />}
+          {copied ? <CheckIcon size={15} /> : <Copy size={16} />}
           {copied ? t('room.copied') : 'Copy Invite Link'}
         </button>
       </div>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useI18n } from '../i18n';
+import { BrandMarkIcon, ArrowRightIcon, ArrowLeftIcon } from './Icons';
 
 export default function IdentityPicker({ players, title, onReady, onAddPlayer, onBack, allowJoin = true }) {
   const { t } = useI18n();
@@ -27,7 +28,7 @@ export default function IdentityPicker({ players, title, onReady, onAddPlayer, o
     <div className="modal-backdrop" style={{ zIndex: 300 }}>
       <div className="modal" style={{ maxWidth: 420 }}>
         <div style={{ textAlign: 'center', marginBottom: 18 }}>
-          <span style={{ fontSize: '2.3rem', display: 'block', marginBottom: 6 }}>🎲</span>
+          <div className="icon-badge is-brand"><BrandMarkIcon size={26} /></div>
           <h1 className="modal-title" style={{ marginBottom: 4 }}>{title}</h1>
           <p className="muted">{t('identity.whoAreYou')}</p>
         </div>
@@ -58,7 +59,7 @@ export default function IdentityPicker({ players, title, onReady, onAddPlayer, o
                 <span className="member-dot" style={{ background: p.color }} />
                 <span style={{ flex: 1, fontWeight: 600 }}>{p.name}</span>
                 {p.payment_handle && <span className="muted">{p.payment_handle}</span>}
-                <span className="muted">→</span>
+                <span className="muted" style={{ display: 'inline-flex' }}><ArrowRightIcon size={14} /></span>
               </button>
             ))}
           </div>
@@ -101,7 +102,8 @@ export default function IdentityPicker({ players, title, onReady, onAddPlayer, o
 
         {onBack && (
           <button type="button" className="btn btn-ghost" onClick={onBack}>
-            ← {t('join.backHome')}
+            <ArrowLeftIcon size={14} />
+            <span>{t('join.backHome')}</span>
           </button>
         )}
       </div>

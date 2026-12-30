@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Check } from 'lucide-react';
+import { ArrowRightIcon, CheckIcon } from './Icons';
 import { formatUnits, formatUnitsToCash } from '@gameledger/core';
 import { useI18n } from '../i18n';
 
@@ -361,8 +361,10 @@ export default function RoundScoreEntry({ players, ratio, currency, roundNumber,
                   onChange={(e) => setPts(e.target.value)}
                 />
                 {validPts && winnerPlayer && loserPlayer && (
-                  <span className="muted" style={{ fontSize: '0.84rem' }}>
-                    <strong>{loserPlayer.name}</strong> → <strong>{winnerPlayer.name}</strong>{' '}
+                  <span className="muted inline-icon" style={{ fontSize: '0.84rem' }}>
+                    <strong>{loserPlayer.name}</strong>
+                    <ArrowRightIcon size={13} />
+                    <strong>{winnerPlayer.name}</strong>
                     <span className="mono">{formatUnits(parsedPts)}</span> (
                     {formatUnitsToCash(parsedPts, ratio, currency)})
                   </span>
@@ -439,9 +441,9 @@ export default function RoundScoreEntry({ players, ratio, currency, roundNumber,
             <div className="row-between" style={{ marginTop: 8, fontSize: '0.82rem' }}>
               <span className="muted">Tip: tap +/− to flip sign.</span>
               {customCalc.scores.length > 0 && (
-                <span className={customCalc.sum === 0 ? 'pos mono' : 'neg mono'} style={{ fontWeight: 650 }}>
+                <span className={customCalc.sum === 0 ? 'pos mono inline-icon' : 'neg mono'} style={{ fontWeight: 650 }}>
                   {customCalc.sum === 0
-                    ? 'Balanced (Sum = 0) ✓'
+                    ? <><CheckIcon size={13} /><span>Balanced (Sum = 0)</span></>
                     : `Off by ${customCalc.sum > 0 ? `+${customCalc.sum}` : customCalc.sum}`}
                 </span>
               )}
@@ -463,7 +465,7 @@ export default function RoundScoreEntry({ players, ratio, currency, roundNumber,
               'Saving…'
             ) : (
               <>
-                <Check size={15} /> {t('round.save')}
+                <CheckIcon size={15} /> {t('round.save')}
               </>
             )}
           </button>

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { api, saveRecentRoom } from '../api';
 import { useI18n } from '../i18n';
+import { BrandMarkIcon, ArchiveIcon, LinkIcon, AlertTriangleIcon } from '../components/Icons';
 
 export default function Join() {
   const { t } = useI18n();
@@ -65,7 +66,7 @@ export default function Join() {
       <div className="card" style={{ textAlign: 'center', padding: '28px 22px' }}>
         {status === 'valid' && (
           <>
-            <div style={{ fontSize: '2.2rem', marginBottom: 10 }}>🎲</div>
+            <div className="icon-badge is-brand"><BrandMarkIcon size={26} /></div>
             <h2 style={{ marginBottom: 6 }}>{roomInfo?.name || t('join.invitedTitle')}</h2>
             <p className="muted" style={{ marginBottom: 18 }}>{t('join.invitedSub')}</p>
             {errorMsg && <div className="error">{errorMsg}</div>}
@@ -77,7 +78,7 @@ export default function Join() {
 
         {status === 'archived' && (
           <>
-            <div style={{ fontSize: '2rem', marginBottom: 10 }}>📦</div>
+            <div className="icon-badge is-round is-amber"><ArchiveIcon size={22} /></div>
             <h2 style={{ marginBottom: 6 }}>{t('join.archivedTitle')}</h2>
             <p className="muted" style={{ marginBottom: 18 }}>{t('join.archivedSub')}</p>
             <Link to="/" className="btn btn-secondary">{t('join.backHome')}</Link>
@@ -86,7 +87,7 @@ export default function Join() {
 
         {status === 'invalid' && (
           <>
-            <div style={{ fontSize: '2rem', marginBottom: 10 }}>🔗</div>
+            <div className="icon-badge is-round is-slate"><LinkIcon size={22} /></div>
             <h2 style={{ marginBottom: 6 }}>{t('join.invalidTitle')}</h2>
             <p className="muted" style={{ marginBottom: 18 }}>{t('join.invalidSub')}</p>
             <Link to="/" className="btn btn-secondary">{t('join.backHome')}</Link>
@@ -95,7 +96,7 @@ export default function Join() {
 
         {status === 'error' && (
           <>
-            <div style={{ fontSize: '2rem', marginBottom: 10 }}>⚠️</div>
+            <div className="icon-badge is-round is-amber"><AlertTriangleIcon size={22} /></div>
             <h2 style={{ marginBottom: 6 }}>Unable to load invite</h2>
             <p className="muted" style={{ marginBottom: 18 }}>{errorMsg}</p>
             <Link to="/" className="btn btn-secondary">{t('join.backHome')}</Link>

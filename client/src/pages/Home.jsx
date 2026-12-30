@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { api, AUTH_SERVICE, getRecentRooms, removeRecentRoom, saveRecentRoom } from '../api';
 import { useI18n } from '../i18n';
 import RoomFormFields from '../components/RoomFormFields';
+import { BrandMarkIcon, LockIcon } from '../components/Icons';
 
 export default function Home() {
   const { t } = useI18n();
@@ -92,7 +93,7 @@ export default function Home() {
   return (
     <div>
       <div className="hero">
-        <span className="hero-icon">🎲</span>
+        <span className="icon-badge is-brand hero-brand-badge"><BrandMarkIcon size={28} /></span>
         <h1 className="hero-title">PlayDumb</h1>
         <p className="hero-sub">{t('home.subtitle')}</p>
       </div>
@@ -152,10 +153,11 @@ export default function Home() {
         <div style={{ textAlign: 'center', padding: '28px 16px' }}>
           <a
             href={`${AUTH_SERVICE}/login?from=${encodeURIComponent(window.location.origin + '/')}`}
-            className="muted"
+            className="muted inline-icon"
             style={{ textDecoration: 'none' }}
           >
-            {t('home.adminLogin')}
+            <LockIcon size={13} />
+            <span>{t('home.adminLogin')}</span>
           </a>
         </div>
       )}

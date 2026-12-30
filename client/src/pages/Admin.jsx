@@ -1,14 +1,17 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { QrCode, Plus, Settings, Copy, Check } from 'lucide-react';
+import { QrCode, Plus, Settings, Copy } from 'lucide-react';
 import { api, AUTH_SERVICE } from '../api';
+import { useI18n } from '../i18n';
 import QrShareModal from '../components/QrShareModal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import RoomFormFields from '../components/RoomFormFields';
+import { LockIcon, CloseIcon, CheckIcon } from '../components/Icons';
 
 const CURRENCIES = ['USD', 'CAD', 'CNY', 'EUR', 'GBP', 'HKD', 'JPY', 'AUD', 'SGD', 'TWD'];
 
 export default function Admin() {
+  const { t } = useI18n();
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -64,6 +67,17 @@ export default function Admin() {
         setLoading(false);
       });
   }, []);
+
+  useEffect(() => {
+    if (!managingCode) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setManagingCode(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [managingCode]);
 
   const replaceRoom = (updated) => {
     setRooms((prev) => prev.map((r) => (r.code === updated.code ? { ...r, ...updated } : r)));
@@ -135,11 +149,11 @@ export default function Admin() {
   if (!authUser) {
     const authUrl = `${AUTH_SERVICE}/login?from=${encodeURIComponent(window.location.origin + '/admin')}`;
     return (
-      <div style={{ maxWidth: 420, margin: '36px auto' }}>
-        <div className="card" style={{ textAlign: 'center', padding: '28px 22px' }}>
-          <div style={{ fontSize: '2rem', marginBottom: 10 }}>🔒</div>
-          <h2 style={{ marginBottom: 8 }}>Admin Access Required</h2>
-          <p className="muted" style={{ marginBottom: 18 }}>
+      <div className="auth-card-wrap">
+        <div className="card auth-card">
+          <div className="auth-card-icon"><span className="icon-badge is-round is-slate" style={{ margin: 0 }}><LockIcon size={22} /></span></div>
+          <h2 className="auth-card-title">Admin Access Required</h2>
+          <p className="muted auth-card-sub">
             Sign in with your host or admin account to create and manage game rooms.
           </p>
           <a href={authUrl} className="btn btn-primary">Sign In</a>
@@ -251,7 +265,7 @@ export default function Admin() {
               <div className="row-gap">
                 <Link to={`/room/${r.code}`} className="btn btn-primary btn-pill">Open</Link>
                 <button type="button" className="btn btn-secondary btn-pill" onClick={() => copyInvite(r)}>
-                  {copiedCode === r.code ? <Check size={14} /> : <Copy size={14} />}
+                  {copiedCode === r.code ? <CheckIcon size={14} /> : <Copy size={14} />}
                   {copiedCode === r.code ? 'Copied' : 'Invite'}
                 </button>
                 <button type="button" className="btn btn-secondary btn-pill" onClick={() => setQrRoom(r)}>
@@ -270,8 +284,13 @@ export default function Admin() {
 
       {managedRoom && (
         <div className="modal-backdrop" onClick={() => setManagingCode(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3 className="modal-title">Manage: {managedRoom.name}</h3>
+          <div className="modal" role="dialog" aria-modal="true" aria-label={`Manage: ${managedRoom.name}`} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">Manage: {managedRoom.name}</h3>
+              <button type="button" className="modal-close" onClick={() => setManagingCode(null)} aria-label={t('common.close')}>
+                <CloseIcon size={15} />
+              </button>
+            </div>
 
             <div className="form-group">
               <label className="form-label">Co-Hosts (shared-auth usernames)</label>
@@ -282,7 +301,8 @@ export default function Admin() {
                     {u}
                     <button
                       type="button"
-                      style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', fontWeight: 700 }}
+                      style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', padding: 0 }}
+                      aria-label={`Remove ${u}`}
                       onClick={async () => {
                         await api.removeCoHost(managedRoom.code, u);
                         replaceRoom({
@@ -291,7 +311,7 @@ export default function Admin() {
                         });
                       }}
                     >
-                      ×
+                      <CloseIcon size={12} />
                     </button>
                   </span>
                 ))}
@@ -400,6 +420,7 @@ export default function Admin() {
                     title: `Delete "${managedRoom.name}"?`,
                     message: 'This permanently deletes the room, all players, and all ledger entries.',
                     confirmLabel: 'Delete Room',
+                    showTrash: true,
                     onConfirm: async () => {
                       await api.deleteRoom(managedRoom.code);
                       setRooms((prev) => prev.filter((x) => x.code !== managedRoom.code));
@@ -427,6 +448,7 @@ export default function Admin() {
           title={confirmState.title}
           message={confirmState.message}
           confirmLabel={confirmState.confirmLabel}
+          showTrash={Boolean(confirmState.showTrash)}
           onConfirm={confirmState.onConfirm}
           onCancel={() => setConfirmState(null)}
         />
